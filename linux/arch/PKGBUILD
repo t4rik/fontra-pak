@@ -1,0 +1,150 @@
+# Maintainer: <maintainer@example.com>
+# Contributor: <contributor@example.com>
+#
+# Fontra Pak — AUR PKGBUILD
+# Browser-based variable-first font editor (local server)
+#
+# PyQt6 >= 6.8 is required for the native Adwaita titlebar under GNOME Wayland.
+# Arch's python-pyqt6 package (rolling) satisfies this.
+
+pkgname=fontra-pak
+# CalVer: update each release
+pkgver=2025.11.1
+pkgrel=1
+pkgdesc="Browser-based variable-first font editor (Fontra, local server)"
+arch=('any')
+url="https://github.com/fontra/fontra-pak"
+license=('Apache-2.0')
+
+depends=(
+    'python>=3.10'
+    'python-pyqt6>=6.8'   # native Adwaita titlebar needs >= 6.8
+    'qt6-wayland'          # libadwaita.so Wayland decoration plugin
+    'nodejs>=18'
+    'npm'
+    'fontconfig'
+    'hicolor-icon-theme'
+)
+
+makedepends=(
+    'python-pip'
+    'python-build'
+    'python-installer'
+    'librsvg'              # rsvg-convert for PNG icon generation (or use pre-built PNGs)
+)
+
+optdepends=(
+    'xdg-utils: file-type associations via xdg-mime'
+)
+
+provides=('fontra-pak')
+conflicts=('fontra-pak-git')
+
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/fontra/fontra-pak/archive/refs/tags/${pkgver}.tar.gz")
+# Update sha256sum after downloading:
+#   updpkgsums
+sha256sums=('SKIP')
+
+_app_id="xyz.fontra.FontraPak"
+_pyapp_dir="/usr/share/fontra-pak"
+
+prepare() {
+    cd "${pkgname}-${pkgver}"
+    # Install Python deps into a temporary venv for the build
+    python -m venv --system-site-packages .build-venv
+    .build-venv/bin/pip install --quiet --upgrade pip
+    .build-venv/bin/pip install --quiet -r requirements.txt
+    # Node.js deps
+    npm ci --silent
+}
+
+package() {
+    cd "${pkgname}-${pkgver}"
+
+    # ── Application files ────────────────────────────────────────────────────
+    install -d "${pkgdir}${_pyapp_dir}"
+    cp -a FontraPakMain.py requirements.txt \
+           package.json package-lock.json node_modules \
+           "${pkgdir}${_pyapp_dir}/"
+    for d in fontra_pak_src scripts; do
+        [[ -d "$d" ]] && cp -a "$d" "${pkgdir}${_pyapp_dir}/" || true
+    done
+
+    # ── Launcher ─────────────────────────────────────────────────────────────
+    install -d "${pkgdir}/usr/bin"
+    cat > "${pkgdir}/usr/bin/fontra-pak" << 'LAUNCHER'
+#!/usr/bin/env bash
+# Fontra Pak launcher — bootstrap a per-user venv on first run.
+# Uses --system-site-packages so the system python-pyqt6 (and system Qt6
+# with libadwaita.so) is inherited — giving the native GNOME titlebar.
+set -euo pipefail
+
+PYAPP_DIR="/usr/share/fontra-pak"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/fontra-pak"
+VENV_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/fontra-pak/.venv"
+
+export FONTRA_PAK_CONFIG="${CONFIG_DIR}"
+mkdir -p "${CONFIG_DIR}"
+
+if [[ ! -x "${VENV_DIR}/bin/python" ]]; then
+    echo "Fontra Pak: setting up Python environment (first run, please wait)…" >&2
+    mkdir -p "$(dirname "${VENV_DIR}")"
+    python3 -m venv --system-site-packages "${VENV_DIR}"
+    "${VENV_DIR}/bin/pip" install --quiet -r "${PYAPP_DIR}/requirements.txt"
+fi
+
+exec "${VENV_DIR}/bin/python" "${PYAPP_DIR}/FontraPakMain.py" "$@"
+LAUNCHER
+    chmod 0755 "${pkgdir}/usr/bin/fontra-pak"
+
+    # ── Desktop entry ─────────────────────────────────────────────────────────
+    install -Dm644 "linux/common/${_app_id}.desktop" \
+        "${pkgdir}/usr/share/applications/${_app_id}.desktop"
+
+    # ── MIME types ────────────────────────────────────────────────────────────
+    install -Dm644 "linux/common/${_app_id}-mimetypes.xml" \
+        "${pkgdir}/usr/share/mime/packages/${_app_id}.xml"
+
+    # ── Icons ─────────────────────────────────────────────────────────────────
+    # Install SVG
+    install -Dm644 icon/FontraIcon.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/${_app_id}.svg"
+
+    # Pre-built PNGs (preferred; drop in linux/common/icons/ to use them)
+    for size in 256 128 64 48 32; do
+        prebuilt="linux/common/icons/${size}x${size}.png"
+        if [[ -f "${prebuilt}" ]]; then
+            install -Dm644 "${prebuilt}" \
+                "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/${_app_id}.png"
+        elif command -v rsvg-convert >/dev/null 2>&1; then
+            install -d "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps"
+            rsvg-convert -w "${size}" -h "${size}" icon/FontraIcon.svg \
+                -o "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/${_app_id}.png"
+        fi
+    done
+
+    # ── AppStream metainfo ─────────────────────────────────────────────────────
+    install -d "${pkgdir}/usr/share/metainfo"
+    cat > "${pkgdir}/usr/share/metainfo/${_app_id}.metainfo.xml" << 'METAINFO'
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>xyz.fontra.FontraPak</id>
+  <name>Fontra Pak</name>
+  <summary>Browser-based variable-first font editor</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <description>
+    <p>Fontra Pak runs a local Python server and opens the Fontra font editor UI
+       in your default web browser. Supports UFO, Designspace, OpenType, TrueType,
+       and RoboCJK font files.</p>
+  </description>
+  <launchable type="desktop-id">xyz.fontra.FontraPak.desktop</launchable>
+  <url type="homepage">https://fontra.xyz</url>
+  <url type="bugtracker">https://github.com/fontra/fontra-pak/issues</url>
+  <provides>
+    <binary>fontra-pak</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>
+METAINFO
+}

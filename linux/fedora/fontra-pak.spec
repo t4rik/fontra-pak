@@ -124,61 +124,31 @@ LAUNCHER
 chmod 0755 %{buildroot}%{_bindir}/fontra-pak
 
 # ── Desktop entry ─────────────────────────────────────────────────────────────
-install -d %{buildroot}%{_datadir}/applications
-cat > %{buildroot}%{_datadir}/applications/%{app_id}.desktop << 'DESKTOP'
-[Desktop Entry]
-Type=Application
-Version=1.5
-Name=Fontra Pak
-GenericName=Font Editor
-Comment=Browser-based variable-first font editor (local server)
-Exec=fontra-pak %F
-TryExec=fontra-pak
-Icon=%{app_id}
-Terminal=false
-Categories=Graphics;Publishing;
-Keywords=font;typeface;variable;ufo;opentype;truetype;designspace;
-MimeType=application/x-font-otf;application/x-font-ttf;font/otf;font/ttf;application/vnd.ms-fontobject;font/woff;font/woff2;application/x-font-woff;application/vnd.fontra.ufo;application/vnd.fontra.designspace;application/vnd.fontra.rcjk;
-StartupNotify=true
-StartupWMClass=FontraPak
-DESKTOP
-
+# Install from common/ — single source of truth shared with other distros.
+install -Dm644 linux/common/%{app_id}.desktop \
+    %{buildroot}%{_datadir}/applications/%{app_id}.desktop
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{app_id}.desktop
 
 # ── Custom MIME types ─────────────────────────────────────────────────────────
-install -d %{buildroot}%{_datadir}/mime/packages
-cat > %{buildroot}%{_datadir}/mime/packages/%{app_id}.xml << 'MIMEXML'
-<?xml version="1.0" encoding="UTF-8"?>
-<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-
-  <mime-type type="application/vnd.fontra.ufo">
-    <comment>Unified Font Object (UFO)</comment>
-    <glob pattern="*.ufo" weight="80"/>
-  </mime-type>
-
-  <mime-type type="application/vnd.fontra.designspace">
-    <comment>Designspace font project</comment>
-    <glob pattern="*.designspace" weight="80"/>
-  </mime-type>
-
-  <mime-type type="application/vnd.fontra.rcjk">
-    <comment>RoboCJK font project</comment>
-    <glob pattern="*.rcjk" weight="80"/>
-  </mime-type>
-
-</mime-info>
-MIMEXML
+install -Dm644 linux/common/%{app_id}-mimetypes.xml \
+    %{buildroot}%{_datadir}/mime/packages/%{app_id}.xml
 
 # ── Icons ─────────────────────────────────────────────────────────────────────
-# Source: icon/FontraIcon.svg  (only SVG ships in the repo)
+# SVG (always present)
 install -Dm644 icon/FontraIcon.svg \
     %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
 
-# Generate PNG sizes from SVG using rsvg-convert (BuildRequires below)
+# PNGs: prefer pre-built files in linux/common/icons/,
+# fall back to rsvg-convert from the SVG source.
 for size in 256 128 64 48 32; do
-    install -d %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps
-    rsvg-convert -w ${size} -h ${size} icon/FontraIcon.svg \
-        -o %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/%{app_id}.png
+    prebuilt="linux/common/icons/${size}x${size}.png"
+    dest="%{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/%{app_id}.png"
+    install -d "$(dirname "$dest")"
+    if [ -f "$prebuilt" ]; then
+        install -m644 "$prebuilt" "$dest"
+    else
+        rsvg-convert -w "${size}" -h "${size}" icon/FontraIcon.svg -o "$dest"
+    fi
 done
 
 # ── AppStream metainfo ─────────────────────────────────────────────────────────
