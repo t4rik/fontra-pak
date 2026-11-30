@@ -4,6 +4,12 @@
 # This builds the "native Linux" variant: a virtualenv + launcher script,
 # NOT a PyInstaller-bundled binary.
 #
+# Minimum distro requirements:
+#   Fedora 43 (with updates) or Fedora 45+
+#   Debian 13 (Trixie) or newer
+#   Ubuntu 26.04 LTS or newer
+#   (Ubuntu 24.04 ships PyQt6 6.6.1 which is below the 6.8 Adwaita minimum)
+#
 # Build with:
 #   spectool -g -R fontra-pak.spec              # download tarball
 #   rpmbuild -ba fontra-pak.spec
@@ -32,18 +38,26 @@ Source0:            https://github.com/fontra/fontra-pak/archive/refs/tags/%{ver
 # Desktop / icon tools
 BuildRequires:      desktop-file-utils
 BuildRequires:      libappstream-glib
+BuildRequires:      librsvg2-tools
+# Python build
 BuildRequires:      python3-devel >= 3.10
+BuildRequires:      python3-pyqt6 >= 6.8
 BuildRequires:      python3-pip
 BuildRequires:      python3-setuptools
-BuildRequires:      librsvg2-tools
+# Node.js build (npm ci for JS dependencies)
+BuildRequires:      nodejs >= 18
+BuildRequires:      npm
 
-# Runtime: Python is called via the venv created at build time,
-# so the system python3 is only needed to bootstrap the venv.
+# Runtime
 Requires:           python3 >= 3.10
+# PyQt6 >= 6.8 is required for the native Adwaita titlebar under GNOME Wayland.
+# Fedora 43 (with updates) ships 6.9.1→6.11.0; Fedora 45 ships 6.11.0.
+Requires:           python3-pyqt6 >= 6.8
+# System Qt6 runtime — provides libadwaita.so Wayland decoration plugin
+Requires:           qt6-qtbase >= 6.8
+Requires:           qt6-qtwayland
+Requires:           nodejs >= 18
 Requires:           hicolor-icon-theme
-
-# Fonts / Qt system libs used at runtime (Wayland + X11)
-Recommends:         qt6-qtwayland
 Recommends:         fontconfig
 
 BuildArch:          noarch
@@ -59,10 +73,15 @@ server setup.
 %autosetup -n %{name}-%{version}
 
 %build
-# Create a virtualenv and install dependencies into the build tree.
+# Use --system-site-packages so the venv inherits the system python3-pyqt6
+# (and therefore the system Qt6 runtime with libadwaita.so).
+# pip will only install packages not already satisfied by the system.
 python3 -m venv --system-site-packages .build-venv
 .build-venv/bin/pip install --quiet --upgrade pip
 .build-venv/bin/pip install --quiet -r requirements.txt
+
+# Install Node.js dependencies
+npm ci --silent
 
 %install
 # ── Application files ─────────────────────────────────────────────────────────
@@ -70,7 +89,11 @@ install -d %{buildroot}%{pyapp_dir}
 
 # Copy Python source (no venv — the system will get a fresh venv on first run,
 # or the package can ship one; here we keep it simple).
-cp -a FontraPakMain.py requirements.txt %{buildroot}%{pyapp_dir}/
+cp -a FontraPakMain.py requirements.txt \
+       package.json package-lock.json \
+       %{buildroot}%{pyapp_dir}/
+# Copy Node.js modules (pre-built by npm ci in %build)
+cp -a node_modules %{buildroot}%{pyapp_dir}/
 # Copy any embedded sub-packages / data the main script imports
 for d in fontra_pak_src scripts; do
     [ -d "$d" ] && cp -a "$d" %{buildroot}%{pyapp_dir}/ || true
@@ -86,11 +109,13 @@ set -euo pipefail
 PYAPP_DIR="%{pyapp_dir}"
 VENV_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/fontra-pak/.venv"
 
-# Bootstrap venv on first run
+# Bootstrap per-user venv on first run.
+# --system-site-packages lets the venv use the system python3-pyqt6
+# (which is linked against the system Qt6 runtime — needed for libadwaita.so).
 if [[ ! -x "${VENV_DIR}/bin/python" ]]; then
     echo "Fontra Pak: setting up Python environment (first run, please wait)…" >&2
     mkdir -p "$(dirname "${VENV_DIR}")"
-    python3 -m venv "${VENV_DIR}"
+    python3 -m venv --system-site-packages "${VENV_DIR}"
     "${VENV_DIR}/bin/pip" install --quiet -r "${PYAPP_DIR}/requirements.txt"
 fi
 

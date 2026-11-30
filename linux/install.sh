@@ -45,6 +45,23 @@ echo "║      Fontra Pak — Linux Installer    ║"
 echo "╚══════════════════════════════════════╝"
 echo ""
 
+# ── Distro compatibility hint ─────────────────────────────────────────────────
+# PyQt6 >= 6.8 is required for the native Adwaita titlebar under GNOME Wayland.
+# Ubuntu 24.04 ships 6.6.1 (too old); pip will install the pinned version instead.
+# Fedora 43+ (with updates), Fedora 45+, Debian 13+, Ubuntu 26.04+ are fine.
+if [[ -f /etc/os-release ]]; then
+    # shellcheck source=/dev/null
+    source /etc/os-release
+    if [[ "${ID:-}" == "ubuntu" && "${VERSION_ID:-}" == "24.04" ]]; then
+        warn "Ubuntu 24.04 ships PyQt6 6.6.1 — below the 6.8 minimum for the"
+        warn "native Adwaita titlebar. The installer will use pip to get 6.11."
+        warn "Make sure the Wayland decoration plugin is present:"
+        warn "  libqt6waylandclient6 / qt6-wayland"
+        echo ""
+    fi
+fi
+
+# ── Python ────────────────────────────────────────────────────────────────────
 require_cmd python3
 PYTHON_VERSION=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 info "Python $PYTHON_VERSION found"
@@ -52,6 +69,17 @@ info "Python $PYTHON_VERSION found"
 # Check minimum Python version (3.10+)
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)' \
     || die "Python 3.10 or newer is required (found $PYTHON_VERSION)"
+
+# ── Node.js ───────────────────────────────────────────────────────────────────
+require_cmd node
+require_cmd npm
+NODE_VERSION=$(node --version)
+NPM_VERSION=$(npm --version)
+info "Node.js ${NODE_VERSION} / npm ${NPM_VERSION} found"
+
+# Minimum Node.js 18 (LTS)
+node -e 'process.exit(parseInt(process.version.slice(1)) >= 18 ? 0 : 1)' \
+    || die "Node.js 18 or newer is required (found ${NODE_VERSION})"
 
 # ── Create directories ─────────────────────────────────────────────────────────
 info "Creating directories..."
@@ -83,15 +111,56 @@ rsync -a --delete \
     || { warn "rsync not found, falling back to cp"; cp -r "${REPO_DIR}/." "${INSTALL_DIR}/"; }
 
 # ── Virtual environment ────────────────────────────────────────────────────────
+# Check whether the system PyQt6 is >= 6.8 (needed for native Adwaita titlebar).
+# If yes, use --system-site-packages so the venv inherits the system Qt runtime
+# (which carries libadwaita.so and other Wayland decoration plugins).
+# If no (e.g. Ubuntu 24.04), use an isolated venv and let pip pull 6.11 from PyPI.
+_USE_SITEPACKAGES=false
+if python3 -c "import PyQt6; from PyQt6.QtCore import PYQT_VERSION_STR; \
+    v=tuple(int(x) for x in PYQT_VERSION_STR.split('.')); \
+    raise SystemExit(0 if v >= (6,8) else 1)" 2>/dev/null; then
+    _SYSTEM_PYQT6=$(python3 -c "from PyQt6.QtCore import PYQT_VERSION_STR; print(PYQT_VERSION_STR)" 2>/dev/null)
+    info "System PyQt6 ${_SYSTEM_PYQT6} >= 6.8 found — using system-site-packages venv"
+    info "(system Qt runtime will provide the native Adwaita titlebar)"
+    _USE_SITEPACKAGES=true
+else
+    info "System PyQt6 not found or < 6.8 — pip will install the pinned version (6.11)"
+fi
+
+# Check for the Adwaita Wayland decoration plugin (best-effort, non-fatal)
+_ADWAITA_FOUND=false
+for _dir in /usr/lib64/qt6/plugins /usr/lib/qt6/plugins /usr/lib/x86_64-linux-gnu/qt6/plugins; do
+    if [[ -f "${_dir}/wayland-decoration-client/libadwaita.so" ]]; then
+        _ADWAITA_FOUND=true
+        success "Adwaita Wayland plugin found at ${_dir}/wayland-decoration-client/libadwaita.so"
+        break
+    fi
+done
+if [[ "${_ADWAITA_FOUND}" == false ]]; then
+    warn "libadwaita.so Wayland decoration plugin not found."
+    warn "On Fedora:        sudo dnf install qt6-qtwayland"
+    warn "On Debian/Ubuntu: sudo apt install qt6-wayland"
+    warn "Without it the app titlebar may not match your GNOME theme."
+fi
+
 if [[ ! -d "${VENV_DIR}" ]]; then
     info "Creating virtual environment at ${VENV_DIR} ..."
-    python3 -m venv "${VENV_DIR}"
+    if [[ "${_USE_SITEPACKAGES}" == true ]]; then
+        python3 -m venv --system-site-packages "${VENV_DIR}"
+    else
+        python3 -m venv "${VENV_DIR}"
+    fi
 fi
 
 info "Installing/upgrading Python dependencies..."
 "${VENV_DIR}/bin/pip" install --quiet --upgrade pip
 "${VENV_DIR}/bin/pip" install --quiet -r "${INSTALL_DIR}/requirements.txt"
-success "Dependencies installed"
+success "Python dependencies installed"
+
+# ── Node.js dependencies ───────────────────────────────────────────────────────
+info "Installing Node.js dependencies (npm ci) ..."
+(cd "${INSTALL_DIR}" && npm ci --silent)
+success "Node.js dependencies installed"
 
 # ── Launcher script ────────────────────────────────────────────────────────────
 info "Writing launcher to ${LAUNCHER} ..."
