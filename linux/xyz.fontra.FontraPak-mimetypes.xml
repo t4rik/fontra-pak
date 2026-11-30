@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Custom MIME type definitions for Fontra Pak.
+  Install to:
+    System: /usr/share/mime/packages/xyz.fontra.FontraPak.xml  (then run update-mime-database /usr/share/mime)
+    User:   ~/.local/share/mime/packages/xyz.fontra.FontraPak.xml  (then run update-mime-database ~/.local/share/mime)
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+
+  <mime-type type="application/vnd.fontra.ufo">
+    <comment>Unified Font Object (UFO)</comment>
+    <comment xml:lang="de">Unified Font Object (UFO)</comment>
+    <glob pattern="*.ufo" weight="80"/>
+    <icon name="xyz.fontra.FontraPak"/>
+  </mime-type>
+
+  <mime-type type="application/vnd.fontra.designspace">
+    <comment>Designspace font project</comment>
+    <glob pattern="*.designspace" weight="80"/>
+    <icon name="xyz.fontra.FontraPak"/>
+  </mime-type>
+
+  <mime-type type="application/vnd.fontra.rcjk">
+    <comment>RoboCJK font project</comment>
+    <glob pattern="*.rcjk" weight="80"/>
+    <icon name="xyz.fontra.FontraPak"/>
+  </mime-type>
+
+</mime-info>

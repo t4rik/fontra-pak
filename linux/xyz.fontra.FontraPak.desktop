@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Fontra Pak
+GenericName=Font Editor
+Comment=Browser-based variable-first font editor (local server)
+# %F passes file paths; installer replaces the Exec path
+Exec=fontra-pak %F
+TryExec=fontra-pak
+Icon=xyz.fontra.FontraPak
+Terminal=false
+Categories=Graphics;Publishing;
+Keywords=font;typeface;variable;ufo;opentype;truetype;designspace;
+# Standard font MIME types + custom Fontra types (registered separately)
+MimeType=application/x-font-otf;application/x-font-ttf;font/otf;font/ttf;application/vnd.ms-fontobject;font/woff;font/woff2;application/x-font-woff;application/vnd.fontra.ufo;application/vnd.fontra.designspace;application/vnd.fontra.rcjk;
+StartupNotify=true
+StartupWMClass=FontraPak
+X-GNOME-UsesNotifications=false
