@@ -15,23 +15,67 @@ METAINFO_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/metainfo"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-PYTHON="${PYTHON:-python3}"
+# Python versions Fontra Pak runs on. The upper bound is the newest version
+# the dependencies publish prebuilt wheels for. On anything newer pip has to
+# compile C extensions, which needs the Python development headers.
+MIN_PYTHON_MINOR=11
+MAX_PYTHON_MINOR=14
 
-echo "==> Installing ${APP_NAME}"
-echo "    Source: ${PROJECT_DIR}"
-echo "    Prefix: ${PREFIX}"
+# Print the minor version of a Python 3 interpreter, or 0 if it is not usable.
+python_minor() {
+    "$1" -c 'import sys; print(sys.version_info.minor if sys.version_info.major == 3 else 0)' 2>/dev/null || echo 0
+}
 
-if ! command -v "$PYTHON" >/dev/null 2>&1; then
-    echo "error: python3 is required" >&2
+# Print the first supported interpreter found. 3.13 comes first because it is
+# what Fontra Pak's own CI builds with.
+find_python() {
+    local candidate minor
+
+    for candidate in python3.13 python3.14 python3.12 python3.11 python3; do
+        command -v "$candidate" >/dev/null 2>&1 || continue
+        minor="$(python_minor "$candidate")"
+
+        if (( minor >= MIN_PYTHON_MINOR && minor <= MAX_PYTHON_MINOR )); then
+            echo "$candidate"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+if [[ -n "${PYTHON:-}" ]]; then
+    # An explicit choice is honoured, but still sanity-checked.
+    if ! command -v "$PYTHON" >/dev/null 2>&1; then
+        echo "error: PYTHON=${PYTHON} was not found" >&2
+        exit 1
+    fi
+
+    PYTHON_MINOR="$(python_minor "$PYTHON")"
+
+    if (( PYTHON_MINOR < MIN_PYTHON_MINOR )); then
+        echo "error: Python 3.${MIN_PYTHON_MINOR} or newer is required (PYTHON=${PYTHON} is 3.${PYTHON_MINOR})" >&2
+        exit 1
+    fi
+
+    if (( PYTHON_MINOR > MAX_PYTHON_MINOR )); then
+        echo "warning: Python 3.${PYTHON_MINOR} is newer than 3.${MAX_PYTHON_MINOR}; some dependencies may have no prebuilt wheels yet" >&2
+    fi
+elif ! PYTHON="$(find_python)"; then
+    echo "error: no supported Python found (need 3.${MIN_PYTHON_MINOR} to 3.${MAX_PYTHON_MINOR})" >&2
+    echo "Install one, for example:" >&2
+    echo "  Fedora:        sudo dnf install python3.13" >&2
+    echo "  Debian/Ubuntu: sudo apt install python3.13 python3.13-venv" >&2
+    echo "or pick an interpreter yourself: PYTHON=/path/to/python ${BASH_SOURCE[0]}" >&2
     exit 1
 fi
 
 PYTHON_VERSION="$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
 
-if ! "$PYTHON" -c 'import sys; raise SystemExit(sys.version_info < (3, 11))'; then
-    echo "error: Python 3.11 or newer is required (found ${PYTHON_VERSION})" >&2
-    exit 1
-fi
+echo "==> Installing ${APP_NAME}"
+echo "    Source: ${PROJECT_DIR}"
+echo "    Prefix: ${PREFIX}"
+echo "    Python: ${PYTHON} (${PYTHON_VERSION})"
 
 # Fontra is installed from git, and its build hook runs "npm install" and
 # "npm run bundle", so Node.js and npm must be available.
@@ -42,24 +86,38 @@ fi
 
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 
-if (( NODE_MAJOR < 20 )); then
-    echo "warning: Node.js $(node --version) found; Fontra's CI builds with Node.js 20 or newer" >&2
+if (( NODE_MAJOR < 24 )); then
+    echo "warning: Node.js $(node --version) found; Fontra asks for Node.js 24 or newer" >&2
 fi
 
 mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR" "$METAINFO_DIR" "${MIME_DIR}/packages"
 
-if [[ ! -d "${APP_DIR}/venv" ]]; then
-    echo "==> Creating virtual environment"
-    "$PYTHON" -m venv "${APP_DIR}/venv"
+VENV="${APP_DIR}/venv"
+
+# A venv keeps the Python it was created with, so rebuild it when that differs.
+if [[ -d "$VENV" ]] && [[ "$(python_minor "${VENV}/bin/python")" != "$(python_minor "$PYTHON")" ]]; then
+    echo "==> Recreating virtual environment (it was built with a different Python)"
+    rm -rf "$VENV"
 fi
 
-VENV="${APP_DIR}/venv"
+if [[ ! -d "$VENV" ]]; then
+    echo "==> Creating virtual environment"
+    "$PYTHON" -m venv "$VENV"
+fi
 
 echo "==> Updating packaging tools"
 "${VENV}/bin/python" -m pip install --upgrade pip
 
 echo "==> Installing Fontra Pak dependencies"
-"${VENV}/bin/python" -m pip install -r "${PROJECT_DIR}/requirements.txt"
+if ! "${VENV}/bin/python" -m pip install -r "${PROJECT_DIR}/requirements.txt"; then
+    echo >&2
+    echo "error: installing the dependencies failed." >&2
+    echo "If pip tried to compile packages (look for \"Python.h: No such file\"), either install the" >&2
+    echo "development headers for Python ${PYTHON_VERSION} (python${PYTHON_VERSION}-devel on Fedora," >&2
+    echo "python${PYTHON_VERSION}-dev on Debian/Ubuntu), or run again with another version:" >&2
+    echo "  PYTHON=python3.13 ${BASH_SOURCE[0]}" >&2
+    exit 1
+fi
 
 echo "==> Installing Fontra Pak"
 
