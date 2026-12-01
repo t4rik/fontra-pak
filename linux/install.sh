@@ -33,6 +33,19 @@ if ! "$PYTHON" -c 'import sys; raise SystemExit(sys.version_info < (3, 11))'; th
     exit 1
 fi
 
+# Fontra is installed from git, and its build hook runs "npm install" and
+# "npm run bundle", so Node.js and npm must be available.
+if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+    echo "error: Node.js and npm are required to build Fontra (install nodejs and npm)" >&2
+    exit 1
+fi
+
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+
+if (( NODE_MAJOR < 20 )); then
+    echo "warning: Node.js $(node --version) found; Fontra's CI builds with Node.js 20 or newer" >&2
+fi
+
 mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR" "$METAINFO_DIR" "${MIME_DIR}/packages"
 
 if [[ ! -d "${APP_DIR}/venv" ]]; then
