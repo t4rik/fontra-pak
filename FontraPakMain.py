@@ -1023,6 +1023,9 @@ def main():
     serverProcess.start()
 
     app = FontraApplication(sys.argv, port)
+    if sys.platform.startswith("linux"):
+        # Match the installed xyz.fontra.FontraPak.desktop and AppStream ID
+        app.setDesktopFileName("xyz.fontra.FontraPak")
     app.setWindowIcon(QIcon(str(resourcePath("icon/FontraIcon.ico"))))
 
     # macOS already hands files to the running instance itself

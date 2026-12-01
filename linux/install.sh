@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_ID="xyz.fontra.FontraPak.Native"
+APP_ID="xyz.fontra.FontraPak"
 APP_NAME="Fontra Pak"
 
 PREFIX="${PREFIX:-$HOME/.local}"
@@ -10,6 +10,7 @@ BIN_DIR="${PREFIX}/bin"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 MIME_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/mime"
+METAINFO_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/metainfo"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
@@ -32,7 +33,7 @@ if ! "$PYTHON" -c 'import sys; raise SystemExit(sys.version_info < (3, 11))'; th
     exit 1
 fi
 
-mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR" "${MIME_DIR}/packages"
+mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR" "$METAINFO_DIR" "${MIME_DIR}/packages"
 
 if [[ ! -d "${APP_DIR}/venv" ]]; then
     echo "==> Creating virtual environment"
@@ -62,19 +63,15 @@ chmod +x "${BIN_DIR}/fontrapak"
 
 echo "==> Installing desktop entry"
 
-cat > "${DESKTOP_DIR}/${APP_ID}.desktop" <<EOF
-[Desktop Entry]
-Name=${APP_NAME} (Native)
-Comment=Font editor and design application
-Exec=${BIN_DIR}/fontrapak %F
-Icon=${APP_ID}
-Terminal=false
-Type=Application
-Categories=Graphics;Development;
-MimeType=font/ttf;font/otf;font/woff;font/woff2;application/x-designspace+xml;application/x-glyphs;
-StartupNotify=true
-StartupWMClass=fontrapak
-EOF
+sed "s|^Exec=fontrapak |Exec=${BIN_DIR}/fontrapak |" \
+    "${SCRIPT_DIR}/${APP_ID}.desktop" > "${DESKTOP_DIR}/${APP_ID}.desktop"
+chmod 0644 "${DESKTOP_DIR}/${APP_ID}.desktop"
+
+echo "==> Installing AppStream metadata"
+
+install -m 0644 \
+    "${SCRIPT_DIR}/${APP_ID}.metainfo.xml" \
+    "${METAINFO_DIR}/${APP_ID}.metainfo.xml"
 
 echo "==> Installing MIME types"
 
@@ -98,6 +95,10 @@ fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$DESKTOP_DIR" || true
+fi
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" || true
 fi
 
 echo

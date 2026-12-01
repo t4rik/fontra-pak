@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Fontra Pak
+GenericName=Font Editor
+Comment=Browser-based, cross-platform, variable-first font editor
+Keywords=font;fonts;typography;variable;designspace;glyphs;
+Icon=xyz.fontra.FontraPak
+Exec=fontrapak %F
+Terminal=false
+Type=Application
+Categories=Graphics;Development;
+MimeType=font/ttf;font/otf;font/woff;font/woff2;application/x-designspace+xml;application/x-glyphs;
+StartupNotify=true
