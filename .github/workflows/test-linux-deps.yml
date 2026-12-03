@@ -1,0 +1,69 @@
+name: Test Linux system deps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/linux-deps"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ubuntu-22.04 (${{ matrix.variant }})
+    runs-on: ubuntu-22.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, min-deps]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install low system dependencies
+        if: matrix.variant == 'min-deps'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xfixes0 \
+            libxcb-randr0 libxcb-render0 libxcb-shm0 libxcb-sync1 libxcb-glx0 \
+            libxcb-xkb1 fontconfig
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20.x
+          cache: "npm"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Build app with PyInstaller
+        run: pyinstaller FontraPak.spec -y
+
+      - name: Run tests
+        run: pytest
+
+      - name: List bundled libraries
+        run: |
+          pyi-archive_viewer -l -b dist/fontrapak | grep '\.so' | sort > libs-${{ matrix.variant }}.txt
+          grep -Ei 'xkb|xcb|fontconfig|freetype|libstdc|glib|gtk' libs-${{ matrix.variant }}.txt || true
+
+      - name: Archive executable
+        run: tar -czf FontraPak-${{ matrix.variant }}.tgz -C dist fontrapak
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FontraPak-${{ matrix.variant }}
+          path: |
+            FontraPak-${{ matrix.variant }}.tgz
+            libs-${{ matrix.variant }}.txt
