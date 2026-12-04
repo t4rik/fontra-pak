@@ -3,7 +3,7 @@ name: Test Linux system deps
 on:
   workflow_dispatch:
   push:
-    branches: ["test/linux-deps"]
+    branches: ["test/exclude-fontconfig"]
 
 permissions:
   contents: read

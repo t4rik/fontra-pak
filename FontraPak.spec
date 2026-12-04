@@ -106,6 +106,13 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+
+if sys.platform == "linux":
+    a.binaries = [
+        entry for entry in a.binaries
+        if not entry[0].startswith("libfontconfig.so")
+    ]
+
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 if sys.platform == "darwin":
