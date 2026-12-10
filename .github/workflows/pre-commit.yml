@@ -73,13 +73,22 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          python -m pip install -r requirements.txt | tee pip_log.txt
           python -m pip install -r requirements-dev.txt
 
       - name: Print Qt and PyQt versions
         run: |
           python -c "from PyQt6.QtCore import QT_VERSION_STR, PYQT_VERSION_STR; print('Qt', QT_VERSION_STR, 'PyQt', PYQT_VERSION_STR)"
           python -m pip show PyQt6 PyQt6-Qt6 PyQt6-sip
+
+      - name: Make and install universal wheels
+        run: |
+          python macos/ensure_universal_wheels.py pip_log.txt
+          python -m pip install --force-reinstall build/universal_wheels/*.whl
+
+      - name: Build app with PyInstaller
+        run: |
+          pyinstaller FontraPak.spec -y
 
       - name: Run tests
         run: pytest
